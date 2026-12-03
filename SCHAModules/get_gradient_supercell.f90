@@ -16,7 +16,7 @@
 ! performed. In this way the gradient is automatically preconditioned.
   
 subroutine get_gradient_supercell( n_random, natsc, n_modes, ntyp_sc, rho, u_disp, eforces, &
-     wr_sc, epols_sc, trans, T, mass, ityp_sc, log_err, grad, grad_err, preconditioned)
+     wr_sc, epols_sc, trans, T, mass, ityp_sc, log_err, grad, grad_err, preconditioned, classical)
 
 
   use stochastic
@@ -83,6 +83,7 @@ subroutine get_gradient_supercell( n_random, natsc, n_modes, ntyp_sc, rho, u_dis
   
   ! ---------------------------------- END OF INPUT DEFINITION ------------------------------------
   integer i, j, alpha, beta, ical, jcal
+  logical, intent(in), optional :: classical
   double precision, dimension(3*natsc, 3*natsc) :: uf_mat, err_uf_mat, ups_mat, tmp
   double precision, dimension(3*natsc) :: v_aux1, v_aux2
   double precision t1, t2
@@ -186,7 +187,7 @@ subroutine get_gradient_supercell( n_random, natsc, n_modes, ntyp_sc, rho, u_dis
 
   ! Compute the upsilon matrix in the supercell
   call cpu_time(t1)
-  call get_upsilon_matrix(n_modes, natsc, ntyp_sc, wr_sc, epols_sc, trans, mass, ityp_sc, T, ups_mat)
+  call get_upsilon_matrix(n_modes, natsc, ntyp_sc, wr_sc, epols_sc, trans, mass, ityp_sc, T, ups_mat, classical)
   call cpu_time(t2)
   !print *, "Time to compute the upsilon matrix:", t2 - t1
 
@@ -260,7 +261,7 @@ end subroutine get_gradient_supercell
 !
 
 subroutine get_gradient_supercell_new( n_random, natsc, n_modes, ntyp_sc, rho, u_disp, eforces, &
-   wr_sc, epols_sc, trans, T, mass, ityp_sc, log_err, grad, grad_err)
+   wr_sc, epols_sc, trans, T, mass, ityp_sc, log_err, grad, grad_err, classical)
 
 
 use stochastic
@@ -324,6 +325,7 @@ double precision, dimension(3*natsc, 3*natsc), intent(out) :: grad, grad_err
 
 ! ---------------------------------- END OF INPUT DEFINITION ------------------------------------
 integer i, j, alpha, beta, ical, jcal, i_r
+logical, intent(in), optional :: classical
 double precision, dimension(3*natsc, 3*natsc) :: uf_mat, err_uf_mat, ups_mat, tmp
 double precision, dimension(n_random, natsc, 3) :: v_disp
 double precision, dimension(3*natsc) :: v_aux1, v_aux2
@@ -390,7 +392,7 @@ err_uf_mat = 0.0d0
 
 ! Compute the upsilon matrix in the supercell
 call cpu_time(t1)
-call get_upsilon_matrix(n_modes, natsc, ntyp_sc, wr_sc, epols_sc, trans, mass, ityp_sc, T, ups_mat)
+call get_upsilon_matrix(n_modes, natsc, ntyp_sc, wr_sc, epols_sc, trans, mass, ityp_sc, T, ups_mat, classical)
 call cpu_time(t2)
 !print *, "Time to compute the upsilon matrix:", t2 - t1
 

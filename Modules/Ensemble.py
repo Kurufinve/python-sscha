@@ -193,6 +193,10 @@ class Ensemble:
         # If True the frequency smaller than CC.Phonons.__EPSILON_W__ are ignored
         self.ignore_small_w = False
 
+        # If True the ensemble is sampled from the classical (Boltzmann) Gaussian
+        # instead of the quantum one.  Set with Ensemble(..., classical = True).
+        self.classical = False
+
         # The original dynamical matrix used to generate the ensemble
         self.dyn_0 = dyn0.Copy()
         self.T0 = T0
@@ -1914,6 +1918,15 @@ DETAILS OF ERROR:
 
         self.current_T = newT
 
+        if getattr(self, "classical", False):
+            import warnings
+            warnings.warn("classical ensemble: importance-sampling reweighting is not implemented "
+                          "(it requires the classical Upsilon from cellconstructor); keeping "
+                          "uniform weights, regenerate the configurations instead.", RuntimeWarning)
+            self.current_dyn = new_dynamical_matrix.Copy()
+            self.rho = np.ones(self.N, dtype = np.float64)
+            return
+
         # Check if the dynamical matrix has changed
         changed_dyn = np.max([np.max(np.abs(self.current_dyn.dynmats[i] - new_dynamical_matrix.dynmats[i])) for i in range(len(self.current_dyn.q_tot))])
         changed_dyn = changed_dyn > 1e-30
@@ -2262,6 +2275,43 @@ DETAILS OF ERROR:
         return force
 
 
+    def get_classical_harmonic_free_energy(self, T, w_pols = None):
+        """
+        CLASSICAL HARMONIC FREE ENERGY
+        ==============================
+
+        Boltzmann counterpart of cellconstructor.Phonons.GetHarmonicFreeEnergy.
+
+        .. math::
+
+            F = k_B T \\sum_\\mu \\ln\\left(\\beta \\hbar \\omega_\\mu\\right)
+
+        The normalisation (Ry, whole supercell) and the mode bookkeeping are the same as in
+        the quantum routine, so that at high temperature the two expressions coincide.
+        """
+        if T <= 0:
+            raise ValueError("Classical statistics requires T > 0")
+
+        if w_pols is None:
+            w, pols = self.current_dyn.DiagonalizeSupercell()
+        else:
+            w = np.array(w_pols[0], dtype = np.float64, copy = True)
+            pols = np.array(w_pols[1], copy = True)
+
+        super_struct = self.current_dyn.structure.generate_supercell(self.current_dyn.GetSupercell())
+        try:
+            tmask = super_struct.get_asr_modes(pols)
+        except Exception:
+            tmask = np.abs(w) < 1e-6
+        w = w[~tmask]
+
+        if np.any(w <= 0):
+            raise ValueError("Imaginary or zero frequencies in the classical free energy")
+
+        x = 0.5 * w * 315774.65221921849 / T
+        kT = T * 6.336857346553283e-06
+        return float(kT * np.sum(np.log(x)))
+
     def get_free_energy(self, return_error = False):
         """
         SSCHA FREE ENERGY
@@ -2299,6 +2349,12 @@ DETAILS OF ERROR:
         """
 
         free_energy = self.current_dyn.GetHarmonicFreeEnergy(self.current_T, w_pols = (self.current_w, self.current_pols))
+
+        # In the classical ensemble the harmonic part of the free energy is the Boltzmann
+        # one; the anharmonic correction below is statistics-independent (ensemble average).
+        if getattr(self, "classical", False):
+            free_energy = self.get_classical_harmonic_free_energy(
+                self.current_T, w_pols = (self.current_w, self.current_pols))
 
         # We got the F_0
         # Now we can compute the free energy difference
@@ -2768,22 +2824,26 @@ Error while loading the julia module.
                                                               self.rho, u_disp, eforces, w, pols, trans,
                                                               self.current_T, mass, ityp, log_err, self.N,
                                                               nat, 3*nat, len(mass), preconditioned,
+                                                              classical = bool(getattr(self, "classical", False)),
                                                               override_name = "get_gradient_supercell")
             else:
                 grad, grad_err = SCHAModules.get_gradient_supercell(self.rho, u_disp, eforces, w, pols, trans,
                                                                 self.current_T, mass, ityp, log_err, self.N,
-                                                                nat, 3*nat, len(mass), preconditioned)
+                                                                nat, 3*nat, len(mass), preconditioned,
+                                                                classical = bool(getattr(self, "classical", False)))
         else:
             if timer:
                 grad, grad_err = timer.execute_timed_function(SCHAModules.get_gradient_supercell_new,
                                                               self.rho, u_disp, eforces, w, pols, trans,
                                                                      self.current_T, mass, ityp, log_err, self.N,
                                                                      nat, 3*nat, len(mass),
+                                                                     classical = bool(getattr(self, "classical", False)),
                                                                      override_name = "get_gradient_supercell_new")
             else:
                 grad, grad_err = SCHAModules.get_gradient_supercell_new(self.rho, u_disp, eforces, w, pols, trans,
                                                                      self.current_T, mass, ityp, log_err, self.N,
-                                                                     nat, 3*nat, len(mass))
+                                                                     nat, 3*nat, len(mass),
+                                                                     classical = bool(getattr(self, "classical", False)))
 
 
         # If we are at gamma, we can skip this part
@@ -4234,6 +4294,13 @@ Error while loading the julia module.
         a = np.zeros(n)
         if T == 0.0:
             a[:] = np.sqrt(1.0 / (2.0 * w))
+        elif getattr(self, "classical", False):
+            # Classical covariance: <u^2> = kT / omega^2.
+            # 315774.65221921849 = 2 * Ry_to_K, so T / (C * omega^2) is the
+            # T -> infinity limit of the quantum expression below.
+            ww = np.abs(w)
+            ww = np.where(ww > 1e-12, ww, 1e-12)
+            a[:] = np.sqrt(T / (315774.65221921849 * ww**2))
         else:
             a[:] = np.sqrt((1.0 / np.tanh(0.5 * w * 315774.65221921849 / T)) / (2.0 * w))
         return a
