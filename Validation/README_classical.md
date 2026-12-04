@@ -60,6 +60,25 @@ inconsistency should be reported to the SSCHA developers.
    is fixed the expected result is that both spectra coincide as T grows.
 5. **Importance-sampling reweighting** needs the classical `Upsilon` inside cellconstructor.
 
+## Resampling loop (quantum vs classical), EMT Al, T = 600 K
+
+Because the classical ensemble cannot be reweighted, the fixed point was sought by
+resampling: 4 cycles x 3 minimiser steps (sd, step 0.1, 150 configurations), the ensemble
+rebuilt from the updated matrix at each cycle. f_max in code units; harmonic reference
+0.00167.
+
+| cycle | quantum | classical |
+|---|---|---|
+| 0 | 0.00184 | 0.00220 |
+| 1 | 0.00196 | 0.00251 |
+| 2 | 0.00204 | 0.00253 |
+| 3 | 0.00212 | AssertionError |
+
+Neither leg has converged (both still drift upward, +27 % and +52 % over the harmonic
+reference), and the classical leg breaks in cycle 3 with the same unnormalised-eigenvector
+assert. The 19 % gap between the legs at the last common point is therefore **not** a
+validated quantum-vs-classical difference.
+
 ## Reproduce
 
 ```bash
