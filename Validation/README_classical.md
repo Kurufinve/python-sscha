@@ -42,13 +42,23 @@ inconsistency should be reported to the SSCHA developers.
    `update_weights` keeps uniform weights, so the minimiser's bookkeeping no longer
    satisfies its internal assumptions. The fix is to make the classical leg resample
    instead of reweight.
-2. **The quantum leg overshoots.** From the harmonic EMT matrix (f_max 5.49 THz) the
-   quantum minimisation reaches f_max 11.0 THz at 1500 K and 9.3 THz at 2000 K. A factor-2
-   hardening is not physical for a nearly harmonic crystal and needs checking
-   (convergence control, step size, population) before any spectrum is quoted.
-3. **The quantum-vs-classical spectrum comparison is therefore not yet valid.** Once
-   (1) and (2) are fixed the expected result is that both spectra coincide at 1500-2000 K.
-4. **Importance-sampling reweighting** needs the classical `Upsilon` inside cellconstructor.
+2. **The quantum leg runs; its absolute THz scale is unverified.** From the harmonic EMT
+   matrix the quantum minimisation reaches 9.7-10.7 THz at 300-900 K against 5.49 THz
+   printed for the input matrix, i.e. the minimiser barely moves the spectrum (as expected
+   for a nearly harmonic crystal) and the apparent factor 2 is the Ry-vs-Hartree convention
+   of `DiagonalizeSupercell`, not a physical hardening. The energy unit of that routine must
+   be pinned down before quoting absolute frequencies; the quantum-vs-classical comparison
+   is unaffected because both legs use the same unit.
+3. **Classical minimisation asserts in `cellconstructor.Phonons.DiagonalizeSupercell`**
+   (eigenvectors not normalised) at 300, 600, 900, 1500 and 2000 K, i.e. not a melting
+   artefact. Diagnosis: the classical Upsilon scales as `omega^2/kT`, so modes that soften
+   during the iteration are driven to zero and the dynamical matrix becomes degenerate.
+   The fix is to regularise soft modes in the classical branch (exclude them from the
+   update, as the ASR already does for translations) or to blend the classical update with
+   the harmonic part.
+4. **The quantum-vs-classical spectrum comparison is therefore not yet valid.** Once (3)
+   is fixed the expected result is that both spectra coincide as T grows.
+5. **Importance-sampling reweighting** needs the classical `Upsilon` inside cellconstructor.
 
 ## Reproduce
 
