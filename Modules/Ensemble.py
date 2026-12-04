@@ -1361,6 +1361,51 @@ Error, the following stress files are missing from the ensemble:
 
 
 
+    def extract_classical_structures(self, N, project_on_modes = None):
+        """
+        CLASSICAL RANDOM STRUCTURES
+        ===========================
+
+        Boltzmann counterpart of cellconstructor.Phonons.ExtractRandomStructures:
+        the displacements are drawn from a Gaussian with covariance
+
+        .. math::
+
+            \\langle u_i u_j \\rangle = \\frac{k_B T}{\\omega_\\mu^2}
+
+        expressed in the mass-weighted basis and transformed back to Cartesian coordinates.
+        At high temperature this coincides with the quantum sampler (coth -> 1).
+        """
+        rng = np.random.default_rng()
+
+        w, pols = self.dyn_0.DiagonalizeSupercell()
+        super_struct = self.dyn_0.structure.generate_supercell(self.dyn_0.GetSupercell())
+        trans = super_struct.get_asr_modes(pols)
+        mass = np.repeat(super_struct.get_masses_array(), 3)
+
+        ww = np.array(w, dtype = np.float64, copy = True)
+        ww[trans] = 0.0
+        sigma2 = np.zeros_like(ww)
+        good = ww > 1e-10
+        # Pure classical covariance a^2 = kT/omega^2 = T*K_to_Ry/omega^2, in the
+        # same units as cellconstructor.ExtractRandomStructures (whose quantum
+        # amplitude tends to this expression at high T).
+        K_to_Ry = 6.336857346553283e-06
+        sigma2[good] = self.T0 * K_to_Ry / ww[good] ** 2
+
+        pos0 = np.asarray(super_struct.coords, dtype = np.float64)
+        structures = []
+        for _ in range(N):
+            amp = rng.normal(0.0, 1.0, len(ww)) * np.sqrt(sigma2)
+            u_mw = np.real(pols @ amp)
+            if project_on_modes is not None:
+                u_mw = np.real(project_on_modes @ (np.transpose(project_on_modes) @ u_mw))
+            u = (u_mw / np.sqrt(mass)).reshape(-1, 3) * 0.529177210903   # bohr -> Angstrom
+            s = super_struct.copy()
+            s.coords = pos0 + u
+            structures.append(s)
+        return structures
+
     def generate(self, N, evenodd = True, project_on_modes = None, sobol = False, sobol_scramble = False, sobol_scatter = 0.0):
         """
         GENERATE THE ENSEMBLE
@@ -1396,6 +1441,24 @@ Error, the following stress files are missing from the ensemble:
         self.structures = []
         #super_dyn = self.dyn_0.GenerateSupercellDyn(self.supercell)
         super_struct = self.dyn_0.structure.generate_supercell(self.dyn_0.GetSupercell())
+
+        # Classical (Boltzmann) sampling: cellconstructor's ExtractRandomStructures is
+        # quantum by construction, so the classical covariance is built here in Python.
+        if getattr(self, "classical", False):
+            structs = self.extract_classical_structures(N // 2 if evenodd else N,
+                                                        project_on_modes = project_on_modes)
+            structures = []
+            if evenodd:
+                for s in structs:
+                    structures.append(s)
+                    new_s = s.copy()
+                    new_s.coords = super_struct.coords - new_s.get_displacement(super_struct)
+                    structures.append(new_s)
+            else:
+                structures = list(structs)
+            structures = CC.Settings.broadcast(structures)
+            self.init_from_structures(structures)
+            return
 
         structures = []
         if evenodd:
@@ -4295,12 +4358,13 @@ Error while loading the julia module.
         if T == 0.0:
             a[:] = np.sqrt(1.0 / (2.0 * w))
         elif getattr(self, "classical", False):
-            # Classical covariance: <u^2> = kT / omega^2.
-            # 315774.65221921849 = 2 * Ry_to_K, so T / (C * omega^2) is the
-            # T -> infinity limit of the quantum expression below.
+            # Classical covariance: <u^2> = kT / omega^2, written in the same units
+            # and with the same tanh(beta*omega/2) argument as the sampler used by
+            # the workflow (cellconstructor.Phonons.ExtractRandomStructures).
+            K_to_Ry = 6.336857346553283e-06
             ww = np.abs(w)
             ww = np.where(ww > 1e-12, ww, 1e-12)
-            a[:] = np.sqrt(T / (315774.65221921849 * ww**2))
+            a[:] = np.sqrt(T * K_to_Ry / ww ** 2)
         else:
             a[:] = np.sqrt((1.0 / np.tanh(0.5 * w * 315774.65221921849 / T)) / (2.0 * w))
         return a
