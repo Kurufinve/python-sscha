@@ -2368,10 +2368,13 @@ DETAILS OF ERROR:
             tmask = np.abs(w) < 1e-6
         w = w[~tmask]
 
-        if np.any(w <= 0):
-            raise ValueError("Imaginary or zero frequencies in the classical free energy")
+        if np.any(w < -1e-8):
+            raise ValueError("Imaginary frequencies in the classical free energy")
 
         x = 0.5 * w * 315774.65221921849 / T
+        # A soft mode with omega -> 0 must not produce log(0) = -inf: the minimiser
+        # would propagate -inf/NaN into the step. Floor the argument instead.
+        x = np.where(x > 1e-30, x, 1e-30)
         kT = T * 6.336857346553283e-06
         return float(kT * np.sum(np.log(x)))
 
